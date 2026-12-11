@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Etsy Trend Tracker</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9;
+    --surface: #ffffff;
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --grid: #e7e7e7;
+    --axis: #c2c2c2;
+    --border: rgba(11,11,11,0.10);
+    --series-1: #257de0;   /* blue: the default single series, and "up" */
+    --series-2: #f47230;   /* orange: emphasis (top gaps) */
+    --down: #ec4647;       /* red: diverging pole for "down" */
+    --up-text: #006c10;
+    --down-text: #b3261e;
+    --banner: #fff4d6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b;
+      --surface: #191919;
+      --text-primary: #efefef;
+      --text-secondary: #9c9c9c;
+      --grid: #303030;
+      --axis: #474747;
+      --border: rgba(255,255,255,0.10);
+      --series-1: #338ced;
+      --series-2: #e76624;
+      --down: #eb6263;
+      --up-text: #53c556;
+      --down-text: #ff8a80;
+      --banner: #3a2f10;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--page); color: var(--text-primary);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  header, main { max-width: 1280px; margin: 0 auto; padding: 0 24px; }
+  header { padding-top: 28px; padding-bottom: 8px; }
+  h1 { font-size: 22px; margin: 0 0 4px; font-weight: 650; }
+  h2 { font-size: 15px; margin: 0; font-weight: 600; }
+  .sub { color: var(--text-secondary); margin: 0; }
+  .banner {
+    background: var(--banner); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 14px; margin: 14px 0 0; font-weight: 500;
+  }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 18px 0; }
+  .tile, .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+  .tile { padding: 14px 16px; min-width: 0; }
+  .tile .label { color: var(--text-secondary); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .tile .value { font-size: 22px; font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; }
+  .tile .note { color: var(--text-secondary); font-size: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 16px; margin-bottom: 16px; }
+  .card { padding: 16px 18px; min-width: 0; }
+  .card.wide { grid-column: 1 / -1; }
+  .card .desc { color: var(--text-secondary); margin: 2px 0 12px; font-size: 13px; }
+  .chart { position: relative; }
+  .empty { color: var(--text-secondary); padding: 28px 0; text-align: center; }
+  details { margin-top: 10px; }
+  summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); }
+  th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+  th.sortable { cursor: pointer; user-select: none; }
+  td.num, th.num { text-align: right; }
+  .up { color: var(--up-text); } .down { color: var(--down-text); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .chip {
+    border: 1px solid var(--border); background: transparent; color: var(--text-primary);
+    border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer;
+  }
+  .chip[aria-pressed="true"] { border-color: var(--text-secondary); font-weight: 600; }
+  .chip .swatch { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  .controls { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; color: var(--text-secondary); font-size: 13px; }
+  select { font: inherit; color: var(--text-primary); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; }
+  footer { max-width: 1280px; margin: 0 auto; padding: 8px 24px 32px; color: var(--text-secondary); font-size: 12px; }
+  @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Etsy Trend Tracker</h1>
+  <p class="sub" id="subtitle"></p>
+  <div class="banner" id="demo-banner" hidden>Demo data: every number on this page is synthetic. Run <code>python -m etsy_trends run</code> with real sources to replace it.</div>
+</header>
+<main>
+  <section class="kpis" id="kpis"></section>
+
+  <section class="grid">
+    <article class="card">
+      <h2>Most searched</h2>
+      <p class="desc">Relative search demand (0–100), top keywords this week.</p>
+      <div id="searched"></div>
+    </article>
+    <article class="card">
+      <h2>Most bought (buying-interest proxy)</h2>
+      <p class="desc">Favourites gained this week on each keyword's top Etsy listings. Etsy publishes no sales data, so this is the closest available signal.</p>
+      <div id="buying"></div>
+    </article>
+    <article class="card">
+      <h2>Biggest gainers and drops</h2>
+      <p class="desc">Week-over-week change in searches.</p>
+      <div id="movers"></div>
+    </article>
+    <article class="card">
+      <h2>Offering gaps</h2>
+      <p class="desc">Demand (up) vs. active listings (right, log scale). Top-left = searched a lot, offered little. Orange = top gaps.</p>
+      <div id="gaps"></div>
+    </article>
+    <article class="card wide">
+      <h2>Trends over time</h2>
+      <p class="desc">Pick up to 6 keywords to compare.</p>
+      <div class="controls">
+        <label>Metric <select id="trend-metric">
+          <option value="demand">Search demand</option>
+          <option value="buying">Buying interest</option>
+          <option value="supply">Active listings</option>
+          <option value="median_price">Median price</option>
+        </select></label>
+      </div>
+      <div class="chips" id="trend-chips"></div>
+      <div id="trend"></div>
+    </article>
+    <article class="card">
+      <h2>Categories</h2>
+      <p class="desc">Average search demand of tracked keywords per category.</p>
+      <div id="categories"></div>
+    </article>
+    <article class="card">
+      <h2>New this week</h2>
+      <p class="desc">Keywords with search demand this week that had none last week.</p>
+      <div id="new-entrants"></div>
+    </article>
+    <article class="card wide">
+      <h2>All keywords</h2>
+      <p class="desc">Click a column to sort.</p>
+      <div id="all-keywords"></div>
+    </article>
+  </section>
+</main>
+<footer id="footer"></footer>
+
+<script>
+const REPORT = /*__REPORT_JSON__*/null;
+
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const C = {
+  text: css('--text-primary'), muted: css('--text-secondary'), grid: css('--grid'), axis: css('--axis'),
+  surface: css('--surface'), s1: css('--series-1'), s2: css('--series-2'), down: css('--down'),
+};
+// Fixed categorical order for the trend chart (validated reference palette, light/dark).
+const DARK = matchMedia('(prefers-color-scheme: dark)').matches;
+const SERIES = DARK
+  ? ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23']
+  : ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17'];
+
+const fmt = {
+  int: v => v == null ? '–' : Math.round(v).toLocaleString('en-US'),
+  compact: v => v == null ? '–' : Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(v),
+  one: v => v == null ? '–' : (Math.round(v * 10) / 10).toLocaleString('en-US'),
+  pct: v => v == null ? '–' : `${v > 0 ? '+' : ''}${Math.round(v)}%`,
+  price: v => v == null ? '–' : v.toFixed(2),
+  gap: v => v == null ? '–' : v.toFixed(2),
+};
+const LABELS = {
+  keyword: 'Keyword', category: 'Category', demand: 'Demand', demand_growth_wow_pct: 'WoW change',
+  supply: 'Active listings', buying: 'Buying interest', median_price: 'Median price', gap_score: 'Gap score',
+};
+const FORMATS = {
+  demand: fmt.one, demand_growth_wow_pct: fmt.pct, supply: fmt.int, buying: fmt.int, median_price: fmt.price, gap_score: fmt.gap,
+};
+
+Chart.defaults.font.family = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+Chart.defaults.color = C.muted;
+Chart.defaults.borderColor = C.grid;
+Object.assign(Chart.defaults.plugins.tooltip, {
+  backgroundColor: C.surface, titleColor: C.text, bodyColor: C.text, borderColor: C.axis, borderWidth: 1,
+  padding: 10, cornerRadius: 8, boxPadding: 4,
+});
+
+// Writes each bar's value just past its tip, in the secondary text color.
+const endLabels = {
+  id: 'endLabels',
+  afterDatasetsDraw(chart, _args, opts) {
+    if (!opts.format) return;
+    const { ctx } = chart;
+    ctx.save();
+    ctx.fillStyle = C.muted;
+    ctx.font = '12px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.textBaseline = 'middle';
+    chart.getDatasetMeta(0).data.forEach((bar, i) => {
+      const v = chart.data.datasets[0].data[i];
+      const neg = v < 0;
+      ctx.textAlign = neg ? 'right' : 'left';
+      ctx.fillText(opts.format(v), bar.x + (neg ? -6 : 6), bar.y);
+    });
+    ctx.restore();
+  },
+};
+Chart.register(endLabels);
+
+function el(tag, attrs = {}, text) {
+  const node = document.createElement(tag);
+  Object.entries(attrs).forEach(([k, v]) => node.setAttribute(k, v));
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function empty(container, message) {
+  container.append(el('div', { class: 'empty' }, message));
+}
+
+function table(rows, columns) {
+  const t = el('table');
+  const head = el('tr');
+  columns.forEach(c => head.append(el('th', { class: c in FORMATS ? 'num' : '' }, LABELS[c] ?? c)));
+  t.append(head);
+  rows.forEach(r => {
+    const tr = el('tr');
+    columns.forEach(c => {
+      const td = el('td', { class: c in FORMATS ? 'num' : '' }, (FORMATS[c] ?? (v => v ?? '–'))(r[c]));
+      if (c === 'demand_growth_wow_pct' && r[c] != null) td.classList.add(r[c] >= 0 ? 'up' : 'down');
+      tr.append(td);
+    });
+    t.append(tr);
+  });
+  return t;
+}
+
+function tableView(container, rows, columns) {
+  const d = el('details');
+  d.append(el('summary', {}, 'Table view'), table(rows, columns));
+  container.append(d);
+}
+
+function canvas(container, height) {
+  const wrap = el('div', { class: 'chart', style: `height:${height}px` });
+  const c = el('canvas', { role: 'img' });
+  wrap.append(c);
+  container.append(wrap);
+  return c;
+}
+
+const axis = (extra = {}) => ({
+  grid: { color: C.grid, drawTicks: false }, border: { color: C.axis }, ticks: { padding: 6 }, ...extra,
+});
+
+function hbar(container, rows, metric, { colors, format, label, axisMax }) {
+  const c = canvas(container, rows.length * 28 + 40);
+  c.setAttribute('aria-label', `${label} bar chart`);
+  const values = rows.map(r => r[metric]);
+  const max = Math.max(0, ...values);
+  const min = Math.min(0, ...values);
+  new Chart(c, {
+    type: 'bar',
+    data: {
+      labels: rows.map(r => r.keyword),
+      datasets: [{
+        label, data: values, backgroundColor: colors ?? C.s1,
+        borderRadius: 4, borderSkipped: 'start', maxBarThickness: 18,
+      }],
+    },
+    options: {
+      indexAxis: 'y', maintainAspectRatio: false, animation: false,
+      layout: { padding: { right: 8 } },
+      scales: {
+        // Headroom inside the plot so end labels never run into the axis labels.
+        x: axis({ min: min * 1.35, max: axisMax ?? max * 1.2,
+                  afterBuildTicks: scale => { scale.ticks = scale.ticks.filter(t => t.value >= min && t.value <= max); },
+                  ticks: { callback: v => format(v), maxTicksLimit: 6 } }),
+        y: axis({ grid: { display: false }, ticks: { color: C.text } }),
+      },
+      plugins: {
+        legend: { display: false },
+        endLabels: { format },
+        tooltip: { callbacks: { label: ctx => `${label}: ${format(ctx.raw)}` } },
+      },
+    },
+  });
+}
+
+function renderHeader(r) {
+  const m = r.meta;
+  document.getElementById('subtitle').textContent =
+    `Week ${m.week} – ${m.week_end} · sources: ${m.sources.join(', ')} · ${m.weeks_stored} week(s) of history`;
+  document.getElementById('demo-banner').hidden = !m.is_demo;
+  document.getElementById('footer').textContent = `Generated ${m.generated_at} UTC.`;
+
+  const tiles = [
+    ['Keywords tracked', fmt.int(m.keyword_count), `${m.sources.length} source(s)`],
+    ['Most searched', r.top_searched[0]?.keyword ?? '–', r.top_searched[0] ? `demand ${fmt.one(r.top_searched[0].demand)}` : ''],
+    ['Biggest gainer', r.gainers[0]?.keyword ?? '–', r.gainers[0] ? `${fmt.pct(r.gainers[0].demand_growth_wow_pct)} week over week` : ''],
+    ['Top offering gap', r.gaps[0]?.keyword ?? '–', r.gaps[0] ? `${fmt.int(r.gaps[0].supply)} listings` : ''],
+  ];
+  const kpis = document.getElementById('kpis');
+  tiles.forEach(([label, value, note]) => {
+    const t = el('div', { class: 'tile' });
+    t.append(el('div', { class: 'label' }, label), el('div', { class: 'value' }, value), el('div', { class: 'note' }, note));
+    kpis.append(t);
+  });
+}
+
+function renderSearched(r) {
+  const box = document.getElementById('searched');
+  if (!r.top_searched.length) return empty(box, 'No search-demand data this week. Enable the pinterest or manual_csv source.');
+  hbar(box, r.top_searched, 'demand', { format: fmt.one, label: 'Demand', axisMax: 112 });
+  tableView(box, r.top_searched, ['keyword', 'category', 'demand', 'demand_growth_wow_pct']);
+}
+
+function renderBuying(r) {
+  const box = document.getElementById('buying');
+  if (!r.top_buying.length) return empty(box, 'No buying data yet. It needs two weekly runs of the etsy_api source, or a "buying" column in a manual CSV.');
+  hbar(box, r.top_buying, 'buying', { format: fmt.int, label: 'Favourites gained' });
+  tableView(box, r.top_buying, ['keyword', 'category', 'buying', 'median_price']);
+}
+
+function renderMovers(r) {
+  const box = document.getElementById('movers');
+  const rows = [...r.gainers, ...[...r.drops].reverse()];
+  if (!rows.length) return empty(box, 'No week-over-week change data this week.');
+  hbar(box, rows, 'demand_growth_wow_pct', {
+    format: fmt.pct, label: 'WoW change', colors: rows.map(x => x.demand_growth_wow_pct >= 0 ? C.s1 : C.down),
+  });
+  tableView(box, rows, ['keyword', 'category', 'demand_growth_wow_pct', 'demand']);
+}
+
+function renderGaps(r) {
+  const box = document.getElementById('gaps');
+  const all = r.keywords.filter(k => k.demand != null && k.supply != null);
+  if (all.length < 2) return empty(box, 'Gaps need both demand and supply (active listings) for at least two keywords.');
+  const top = new Set(r.gaps.slice(0, 5).map(k => k.keyword));
+  const point = k => ({ x: Math.max(k.supply, 1), y: k.demand, keyword: k.keyword });
+  const c = canvas(box, 340);
+  c.setAttribute('aria-label', 'Scatter of demand against active listings');
+  new Chart(c, {
+    type: 'scatter',
+    data: {
+      datasets: [
+        { label: 'Top gaps', data: all.filter(k => top.has(k.keyword)).map(point), backgroundColor: C.s2,
+          borderColor: C.surface, borderWidth: 2, pointRadius: 6, pointHoverRadius: 8, pointHitRadius: 12 },
+        { label: 'Other keywords', data: all.filter(k => !top.has(k.keyword)).map(point), backgroundColor: C.s1,
+          borderColor: C.surface, borderWidth: 2, pointRadius: 5, pointHoverRadius: 7, pointHitRadius: 12 },
+      ],
+    },
+    options: {
+      maintainAspectRatio: false, animation: false,
+      scales: {
+        x: axis({ type: 'logarithmic', title: { display: true, text: 'Active listings (log)' },
+          ticks: { callback: v => [1, 10, 100, 1e3, 1e4, 1e5, 1e6].includes(v) ? fmt.compact(v) : '' } }),
+        y: axis({ min: 0, max: 100, title: { display: true, text: 'Search demand' } }),
+      },
+      plugins: {
+        legend: { position: 'top', align: 'start', labels: { usePointStyle: true, boxWidth: 8, color: C.text } },
+        tooltip: { callbacks: { label: ctx => `${ctx.raw.keyword}: demand ${fmt.one(ctx.raw.y)}, ${fmt.int(ctx.raw.x)} listings` } },
+      },
+    },
+    plugins: [{
+      id: 'gapLabels', // direct-label only the highlighted top gaps
+      afterDatasetsDraw(chart) {
+        const { ctx } = chart;
+        ctx.save();
+        ctx.fillStyle = C.text;
+        ctx.font = '12px system-ui, -apple-system, "Segoe UI", sans-serif';
+        ctx.textBaseline = 'middle';
+        const placed = []; // skip any label that would overlap one already drawn
+        chart.getDatasetMeta(0).data.forEach((p, i) => {
+          const text = chart.data.datasets[0].data[i].keyword;
+          const box = { x: p.x + 9, y: p.y - 8, w: ctx.measureText(text).width, h: 16 };
+          if (placed.some(b => box.x < b.x + b.w && b.x < box.x + box.w && box.y < b.y + b.h && b.y < box.y + box.h)) return;
+          placed.push(box);
+          ctx.fillText(text, box.x, p.y);
+        });
+        ctx.restore();
+      },
+    }],
+  });
+  const d = el('details', { open: '' });
+  d.append(el('summary', {}, 'Top gaps'), table(r.gaps, ['keyword', 'category', 'demand', 'supply', 'gap_score', 'median_price']));
+  box.append(d);
+}
+
+function renderTrend(r) {
+  const box = document.getElementById('trend');
+  const chips = document.getElementById('trend-chips');
+  const metricSelect = document.getElementById('trend-metric');
+  const keywords = Object.keys(r.history.series);
+  if (r.history.weeks.length < 2 || !keywords.length) return empty(box, 'Trends appear once at least two weeks are stored.');
+
+  // Color follows the keyword: a slot is assigned on selection and kept until deselected.
+  const colorOf = new Map();
+  keywords.slice(0, 4).forEach((k, i) => colorOf.set(k, SERIES[i]));
+  const c = canvas(box, 320);
+  c.setAttribute('aria-label', 'Line chart of selected keywords over time');
+  const chart = new Chart(c, {
+    type: 'line',
+    data: { labels: r.history.weeks, datasets: [] },
+    options: {
+      maintainAspectRatio: false, animation: false,
+      interaction: { mode: 'index', intersect: false },
+      scales: { x: axis({ grid: { display: false } }), y: axis({ beginAtZero: true }) },
+      plugins: { legend: { position: 'top', align: 'start', labels: { usePointStyle: true, boxWidth: 8, color: C.text } } },
+      elements: { line: { borderWidth: 2, tension: 0.25, borderCapStyle: 'round', borderJoinStyle: 'round' },
+                  point: { radius: 0, hoverRadius: 5, hitRadius: 12 } },
+    },
+  });
+  const tableBox = el('div');
+  box.append(tableBox);
+
+  function update() {
+    const metric = metricSelect.value;
+    const selected = [...colorOf.keys()];
+    chart.data.datasets = selected.map(k => ({
+      label: k, data: r.history.series[k][metric], borderColor: colorOf.get(k), backgroundColor: colorOf.get(k),
+      pointBorderColor: C.surface, pointBorderWidth: 2, spanGaps: true,
+    }));
+    chart.options.plugins.tooltip.callbacks = { label: ctx => `${ctx.dataset.label}: ${(FORMATS[metric])(ctx.raw)}` };
+    chart.update();
+    chips.querySelectorAll('.chip').forEach(b => {
+      const on = colorOf.has(b.dataset.k);
+      b.setAttribute('aria-pressed', on);
+      b.querySelector('.swatch').style.background = on ? colorOf.get(b.dataset.k) : 'transparent';
+    });
+    tableBox.replaceChildren();
+    const rows = r.history.weeks.map((w, i) => Object.fromEntries([['week', w], ...selected.map(k => [k, r.history.series[k][metric][i]])]));
+    const d = el('details');
+    const t = el('table');
+    const head = el('tr');
+    ['week', ...selected].forEach(h => head.append(el('th', {}, h)));
+    t.append(head);
+    rows.forEach(row => {
+      const tr = el('tr');
+      tr.append(el('td', {}, row.week));
+      selected.forEach(k => tr.append(el('td', { class: 'num' }, FORMATS[metric](row[k]))));
+      t.append(tr);
+    });
+    d.append(el('summary', {}, 'Table view'), t);
+    tableBox.append(d);
+  }
+
+  keywords.forEach(k => {
+    const b = el('button', { class: 'chip', type: 'button', 'data-k': k });
+    b.append(el('span', { class: 'swatch' }), document.createTextNode(k));
+    b.addEventListener('click', () => {
+      if (colorOf.has(k)) colorOf.delete(k);
+      else {
+        const used = new Set(colorOf.values());
+        const free = SERIES.find(s => !used.has(s));
+        if (!free) return; // all 6 slots in use
+        colorOf.set(k, free);
+      }
+      update();
+    });
+    chips.append(b);
+  });
+  metricSelect.addEventListener('change', update);
+  update();
+}
+
+function renderCategories(r) {
+  const box = document.getElementById('categories');
+  const rows = r.categories.filter(c => c.avg_demand != null).map(c => ({ ...c, keyword: c.category }));
+  if (!rows.length) return empty(box, 'No category demand data this week.');
+  hbar(box, rows, 'avg_demand', { format: fmt.one, label: 'Average demand' });
+  const d = el('details');
+  const t = el('table');
+  const head = el('tr');
+  ['Category', 'Keywords', 'Avg demand', 'Total listings'].forEach(h => head.append(el('th', {}, h)));
+  t.append(head);
+  r.categories.forEach(c => {
+    const tr = el('tr');
+    [c.category, fmt.int(c.keywords), fmt.one(c.avg_demand), fmt.int(c.total_supply)].forEach(v => tr.append(el('td', {}, v)));
+    t.append(tr);
+  });
+  d.append(el('summary', {}, 'Table view'), t);
+  box.append(d);
+}
+
+function renderNewEntrants(r) {
+  const box = document.getElementById('new-entrants');
+  if (!r.new_entrants.length) return empty(box, r.meta.previous_week ? 'No new keywords this week.' : 'Needs a previous week to compare against.');
+  box.append(table(r.new_entrants, ['keyword', 'category', 'demand', 'demand_growth_wow_pct']));
+}
+
+function renderAll(r) {
+  const box = document.getElementById('all-keywords');
+  const columns = ['keyword', 'category', 'demand', 'demand_growth_wow_pct', 'supply', 'buying', 'median_price', 'gap_score'];
+  let sortKey = 'demand', dir = -1;
+  function draw() {
+    const rows = [...r.keywords].sort((a, b) => {
+      const x = a[sortKey], y = b[sortKey];
+      if (x == null) return 1;
+      if (y == null) return -1;
+      return (x > y ? 1 : x < y ? -1 : 0) * dir;
+    });
+    const t = table(rows, columns);
+    t.querySelectorAll('th').forEach((th, i) => {
+      th.classList.add('sortable');
+      if (columns[i] === sortKey) th.textContent += dir < 0 ? ' ↓' : ' ↑';
+      th.addEventListener('click', () => {
+        if (sortKey === columns[i]) dir = -dir; else { sortKey = columns[i]; dir = -1; }
+        draw();
+      });
+    });
+    box.replaceChildren(t);
+  }
+  draw();
+}
+
+renderHeader(REPORT);
+renderSearched(REPORT);
+renderBuying(REPORT);
+renderMovers(REPORT);
+renderGaps(REPORT);
+renderTrend(REPORT);
+renderCategories(REPORT);
+renderNewEntrants(REPORT);
+renderAll(REPORT);
+</script>
+</body>
+</html>
