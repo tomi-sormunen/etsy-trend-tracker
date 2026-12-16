@@ -1,0 +1,42 @@
+# Etsy Trend Tracker configuration.
+
+[output]
+data_file = "data/observations.csv"   # long-format history, committed to git
+state_dir = "data/state"              # collector state (e.g. last week's favourites snapshot)
+site_dir = "site"                     # generated dashboard (published to GitHub Pages)
+
+# Seed keywords you always want tracked, grouped by category.
+# Sources such as Pinterest also add trending keywords they discover each week.
+[keywords]
+"Home decor" = ["boho wall art", "mushroom lamp", "checkered rug", "wavy mirror", "ceramic vase", "macrame plant hanger"]
+"Personalised gifts" = ["custom pet portrait", "personalized necklace", "custom family portrait", "engraved cutting board", "birth flower gift"]
+"Jewelry" = ["gold hoop earrings", "charm necklace", "pearl earrings", "stacking rings", "permanent bracelet"]
+"Wedding & party" = ["bridesmaid proposal box", "wedding guest book", "bachelorette party favors", "save the date template"]
+"Digital downloads" = ["digital planner", "printable wall art", "canva template", "svg files for cricut", "budget spreadsheet"]
+"Clothing & accessories" = ["embroidered sweatshirt", "comfort colors shirt", "tote bag", "crochet top", "hair claw clip"]
+"Craft supplies" = ["crochet pattern", "sticker sheet", "polymer clay beads", "cross stitch pattern"]
+"Kids & baby" = ["baby milestone blanket", "wooden toys", "personalized baby name sign"]
+"Pets" = ["dog bandana", "cat tree", "personalized dog collar"]
+
+[sources]
+# Collectors run in this order. Put discovery sources (pinterest) before
+# enrichment sources (etsy_api), so discovered keywords also get supply data.
+enabled = ["pinterest", "manual_csv"]
+
+[sources.pinterest]
+# Official Pinterest Trends API. Needs PINTEREST_ACCESS_TOKEN (scope user_accounts:read).
+region = "US"
+interests = ["home_decor", "diy_and_crafts", "art", "wedding", "womens_fashion", "event_planning", "parenting", "animals"]
+
+[sources.manual_csv]
+# One CSV per week: data/manual/<monday>.csv (see data/manual/README.md).
+directory = "data/manual"
+
+[sources.etsy_api]
+# Official Etsy Open API v3. Needs ETSY_API_KEYSTRING and ETSY_SHARED_SECRET.
+# Etsy's API Terms forbid using the API for analytics without Etsy's WRITTEN
+# authorisation. Set this to true only once you have it, then add "etsy_api"
+# to `enabled` above (after "pinterest").
+authorized_by_etsy = false
+listings_per_keyword = 100
+currency = "USD"

@@ -1,0 +1,57 @@
+name: Weekly trend report
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"  # Mondays 05:17 UTC (off the hour: scheduled runs at :00 are often delayed)
+  workflow_dispatch:
+    inputs:
+      week:
+        description: "Monday of the week to collect (blank = last completed week)"
+        required: false
+
+permissions:
+  contents: write  # commit the updated history back
+  pages: write
+  id-token: write
+
+concurrency:
+  group: weekly-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - run: pip install .
+
+      - name: Collect and build
+        env:
+          PINTEREST_ACCESS_TOKEN: ${{ secrets.PINTEREST_ACCESS_TOKEN }}
+          ETSY_API_KEYSTRING: ${{ secrets.ETSY_API_KEYSTRING }}
+          ETSY_SHARED_SECRET: ${{ secrets.ETSY_SHARED_SECRET }}
+          WEEK: ${{ inputs.week }}
+        run: python -m etsy_trends run ${WEEK:+--week "$WEEK"}
+
+      - name: Commit updated history
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet || git commit -m "Weekly data: $(date -u +%F)"
+          git push
+
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5
